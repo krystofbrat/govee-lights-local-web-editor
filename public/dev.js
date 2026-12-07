@@ -343,7 +343,8 @@ function viewOverview() {
   const inCloud = D.devices.filter((d) => d.inCloud).length;
   const lit = S.devices.filter((d) => d.state.online !== false && d.state.power).length;
   const next = S.upcoming[0];
-  const nextAlarm = next ? `Next alarm starts in ${dur(next.start - now)}` : 'No alarms coming up';
+  const nextAlarm = !next ? 'No alarms coming up'
+    : next.start > now ? `Next alarm starts in ${dur(next.start - now)}` : `A sunrise is fading in, full in ${dur(next.at - now)}`;
   const cloud = D.cloud;
 
   return `

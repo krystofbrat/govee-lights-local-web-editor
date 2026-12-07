@@ -851,9 +851,9 @@ function alarmCard(a) {
   const now = Date.now();
   let next = '';
   if (a.enabled && up) {
-    next = a.type === 'sunrise'
-      ? `Starts ${relDay(up.start, true)} ${fmtTime(up.start)} · in ${fmtDuration(up.start - now)}`
-      : `${relDay(up.at)} · in ${fmtDuration(up.at - now)}`;
+    next = a.type !== 'sunrise' ? `${relDay(up.at)} · in ${fmtDuration(up.at - now)}`
+      : up.start > now ? `Starts ${relDay(up.start, true)} ${fmtTime(up.start)} · in ${fmtDuration(up.start - now)}`
+        : `Started ${fmtTime(up.start)} · full at ${fmtTime(up.at)}`; // fading in right now
   } else if (a.enabled && sun) {
     next = S.settings.location ? `No ${sun.event} here in the next week` : 'Needs your location (Settings)';
   }

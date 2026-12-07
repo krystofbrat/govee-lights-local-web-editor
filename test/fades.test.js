@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fades, sunrise } from '../lib/fades.js';
+import { Fades, sunrise, fadeOut } from '../lib/fades.js';
 
 const MIN = 60_000;
 
@@ -59,6 +59,44 @@ test('a light switched off some other way during a sunrise stays off', async (t)
   assert.equal(light.state.power, true);
 
   light.state.power = false; // the Govee app or the button, seen in the next status poll
+  clock.advance(5 * MIN);
+  await fades.step(job);
+  assert.equal(sent.length, 1, 'it was not switched back on');
+  assert.equal(fades.labelFor('LAMP'), null);
+});
+
+test('a sunrise whose first try fails keeps trying, instead of taking the light for switched off', async (t) => {
+  const clock = fakeClock(t);
+  const { fades, light, sent } = setup({ fail: (n) => n === 1 });
+  let ended = null;
+  const job = fades.start({ ids: ['LAMP'], durationMs: 30 * MIN, frame: sunrise(100, 4000), label: 'Sunrise', onEnd: (cancelled, j) => { ended = [...j.errors.values()]; } });
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.equal(light.state.power, false); // still off from before the alarm
+
+  clock.advance(20_000);
+  await fades.step(job);
+  assert.equal(sent.length, 1, 'tried again at the next step');
+  assert.equal(light.state.power, true);
+  // Everything goes again, not just what changed since the try that failed
+  assert.ok(sent[0].brightness != null && sent[0].color);
+
+  await runToEnd(fades, job, clock);
+  assert.equal(sent.findLast((a) => a.brightness != null).brightness, 100);
+  assert.deepEqual(ended, []);
+});
+
+test('a light switched off during a fade-out stays off, even after a try that failed', async (t) => {
+  const clock = fakeClock(t);
+  const { fades, light, sent } = setup({ lan: true, fail: (n) => n === 2 });
+  light.state.power = true;
+  const job = fades.start({ ids: ['LAMP'], durationMs: 30 * MIN, frame: fadeOut(), end: { power: false }, label: 'Sleep timer' });
+  await settle();
+  clock.advance(5 * MIN);
+  await fades.step(job); // fails
+  assert.equal(sent.length, 1);
+
+  light.state.power = false; // the button
   clock.advance(5 * MIN);
   await fades.step(job);
   assert.equal(sent.length, 1, 'it was not switched back on');

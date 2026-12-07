@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hostname, parseHostList, hostAllowed } from '../lib/hosts.js';
+import { hostname, parseHostList, hostAllowed, serverUrl } from '../lib/hosts.js';
+
+test('LIGHTS_SERVER is the address of a server on another computer, on port 8420 unless it says another', () => {
+  assert.equal(serverUrl(''), null);
+  assert.equal(serverUrl(undefined), null);
+  assert.equal(serverUrl('lights.local'), 'http://lights.local:8420');
+  assert.equal(serverUrl(' Lights.Local:9000/ '), 'http://lights.local:9000');
+  assert.equal(serverUrl('192.168.1.20'), 'http://192.168.1.20:8420');
+  assert.equal(serverUrl('http://lights.tail1234.ts.net:8420'), 'http://lights.tail1234.ts.net:8420');
+  assert.equal(serverUrl('https://lights.tail1234.ts.net'), 'https://lights.tail1234.ts.net');
+  assert.equal(serverUrl('[FD7A::1]'), 'http://[fd7a::1]:8420');
+  for (const bad of ['lights.local/api', 'ftp://lights.local', 'lights.local:0', 'lights.local:99999', 'pi@lights.local', 'lights local']) {
+    assert.throws(() => serverUrl(bad), /LIGHTS_SERVER must be/, bad);
+  }
+});
 
 const allowed = (host, opts = { me: 'Krystofs-Mac.local' }) => hostAllowed(host, opts);
 

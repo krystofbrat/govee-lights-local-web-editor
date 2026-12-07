@@ -10,9 +10,15 @@ import {
 } from '../lib/util.js';
 import { isValueWord, valueAction as parseValue } from '../lib/commands.js';
 import { serviceEnv, servicePlist } from '../lib/service.js';
+import { serverUrl } from '../lib/hosts.js';
 
 const PORT = configuredPort();
-const BASE = `http://127.0.0.1:${PORT}`;
+// LIGHTS_SERVER: the server runs on another computer (like a Raspberry Pi at home), so use that one and
+// never start one here. A second server would run every alarm twice.
+let REMOTE = null;
+try { REMOTE = serverUrl(process.env.LIGHTS_SERVER); } catch (e) { process.stderr.write(`${e.message}\n`); process.exit(1); }
+const BASE = REMOTE || `http://127.0.0.1:${PORT}`;
+const REMOTE_HOST = REMOTE && new URL(REMOTE).host;
 const LABEL = 'com.lights.server';
 const PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
 
@@ -73,29 +79,44 @@ ${bold('lights')} — control your Govee lights from the terminal
   lights service install           run at login ${dim('(needed for alarms to fire reliably; keeps LIGHTS_* settings)')}
   lights service uninstall | status
   lights start | stop | restart | logs
+
+  ${dim('Server on another computer, like a Raspberry Pi at home: export LIGHTS_SERVER=lights.local')}
+  ${dim('(and LIGHTS_PIN=<pin> if it has a PIN) in ~/.zshrc. lights then uses it, and never starts one here.')}
 `;
 
 // ---------- server connection ----------
 
+const unreachable = () => (REMOTE
+  ? `Can't reach the lights server at ${REMOTE_HOST} (LIGHTS_SERVER). Is it switched on, and is this computer on the same Wi-Fi or on Tailscale?`
+  : `Can't reach the lights server on port ${PORT}`);
+
 async function request(method, url, body) {
+  const headers = method === 'GET' ? {} : { 'Content-Type': 'application/json' };
+  // A server on another computer wants its PIN, if it has one (this computer never needs it)
+  const pin = REMOTE && process.env.LIGHTS_PIN;
+  if (pin) {
+    if (!/^\d{4,12}$/.test(pin)) throw new CliError('LIGHTS_PIN must be the server\'s PIN: 4 to 12 digits');
+    headers['X-Lights-Pin'] = pin;
+  }
   let res;
   try {
-    res = await fetch(BASE + url, {
-      method,
-      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
-      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
-    });
+    res = await fetch(BASE + url, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
   } catch {
-    throw new CliError(`Can't reach the lights server on port ${PORT}`);
+    throw new CliError(unreachable());
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && REMOTE) {
+    throw new CliError(pin ? 'The lights server says LIGHTS_PIN is wrong. Set it to the current PIN.'
+      : 'The lights server has a PIN. Put it in LIGHTS_PIN, like: export LIGHTS_PIN=1234 in ~/.zshrc');
+  }
   if (!res.ok) throw new CliError(data.error || res.statusText);
   return data;
 }
 
 async function serverUp() {
   try {
-    await fetch(BASE + '/api/state', { signal: AbortSignal.timeout(2500) });
+    // Over Wi-Fi or Tailscale the first answer can take a moment
+    await fetch(BASE + '/api/state', { signal: AbortSignal.timeout(REMOTE ? 6000 : 2500) });
     return true;
   } catch {
     return false;
@@ -104,6 +125,7 @@ async function serverUp() {
 
 async function ensureServer() {
   if (await serverUp()) return;
+  if (REMOTE) throw new CliError(unreachable());
   if (serviceInstalled()) {
     try { execFileSync('launchctl', ['kickstart', `gui/${process.getuid()}/${LABEL}`], { stdio: 'ignore' }); } catch {}
   } else {
@@ -241,6 +263,11 @@ async function main(argv) {
   const first = (args[0] || '').toLowerCase();
   if (['help', '-h', '--help'].includes(first)) return console.log(HELP);
   if (first === 'service') return service(args[1]);
+  if (REMOTE) {
+    if (serviceInstalled()) console.error(yellow('This Mac also starts a lights server at login, so alarms run twice. Remove it: lights service uninstall'));
+    if (['stop', 'restart', 'logs'].includes(first)) throw new CliError(onServer(first));
+    if (first === 'dev') return devTunnel();
+  }
   if (first === 'stop') return stop();
   if (first === 'logs') return logs(args.includes('-f'));
   if (first === 'restart') { await stop(true); await ensureServer(); return; }
@@ -327,6 +354,21 @@ async function main(argv) {
       return act(target, action, label);
     }
   }
+}
+
+/** What to do instead of stop/restart/logs when the server runs on another computer */
+function onServer(cmd) {
+  const there = { stop: 'Stop it there', restart: 'Restart it there', logs: 'Its log is there' }[cmd];
+  const pi = { stop: 'sudo systemctl stop lights', restart: 'sudo systemctl restart lights', logs: 'journalctl -u lights -f' }[cmd];
+  return `The lights server runs on ${REMOTE_HOST} (LIGHTS_SERVER). ${there}: on a Raspberry Pi set up as in the README, ssh in and run ${pi}`;
+}
+
+/** The developer page only opens on the computer running the server, so reach it through ssh */
+function devTunnel() {
+  const port = new URL(REMOTE).port || 8420;
+  console.log(`The developer page only opens on the computer running the server. To open it from here, run:
+  ${bold(`ssh -N -L ${port}:localhost:${port} <user>@${new URL(REMOTE).hostname}`)}   ${dim('(<user> is your user name there, like pi)')}
+then open ${bold(`http://localhost:${port}/dev`)}. Ctrl-C in the ssh window closes it.`);
 }
 
 function resolveLocal(S, ref) {
@@ -511,7 +553,7 @@ async function alarm(S, rest) {
     const up = after.upcoming.find((u) => u.id === a.id);
     const own = ownTimes(a).map((g) => `; ${describeDays(g.days)} at ${g.time}`).join('');
     console.log(`${green('✓')} ${alarmLabel(a)} ${whenText(a.time)}, ${describeDays(a.days).toLowerCase()}${own}${up ? dim(` — next ${relDay(up.at)} ${fmtTime(up.at)}`) : ''}`);
-    if (!serviceInstalled()) console.log(dim(`  Tip: run "lights service install" so alarms fire even after a restart.`));
+    if (!REMOTE && !serviceInstalled()) console.log(dim(`  Tip: run "lights service install" so alarms fire even after a restart.`));
     return;
   }
   const a = findAlarm(S, rest.slice(1).join(' '));
@@ -589,18 +631,21 @@ async function setLocation(S, text) {
 
 async function setPin(S, value = '') {
   const v = value.toLowerCase();
+  // A server on another computer wants the current PIN before it changes it; the one on this computer doesn't
+  const current = REMOTE ? process.env.LIGHTS_PIN : undefined;
   if (!v) {
     return console.log(S.settings.pin
-      ? `  PIN is ${green('on')}: other devices need it once, then stay logged in. This computer never needs it.\n  ${dim('Change it: lights pin <digits>   Remove it: lights pin off')}`
+      ? `  PIN is ${green('on')}: other devices need it once, then stay logged in. ${REMOTE ? 'This computer gives it with LIGHTS_PIN.' : 'This computer never needs it.'}\n  ${dim('Change it: lights pin <digits>   Remove it: lights pin off')}`
       : `  No PIN: anyone on your Wi-Fi can use the web app.\n  ${dim('Set one: lights pin <4-12 digits>')}`);
   }
   if (['off', 'none', 'remove', 'clear'].includes(v)) {
-    await request('POST', '/api/pin', { pin: null });
+    await request('POST', '/api/pin', { pin: null, current });
     return console.log(`${green('✓')} PIN removed — anyone on your Wi-Fi can use the web app again`);
   }
   if (!/^\d{4,12}$/.test(value)) throw new CliError('The PIN must be 4 to 12 digits, like: lights pin 482193');
-  await request('POST', '/api/pin', { pin: value });
-  console.log(`${green('✓')} PIN set. Phones and other computers ask for it once${S.settings.pin ? ' (everyone who was logged in has to enter the new one)' : ''}. This computer never does.`);
+  await request('POST', '/api/pin', { pin: value, current });
+  console.log(`${green('✓')} PIN set. Phones and other computers ask for it once${S.settings.pin ? ' (everyone who was logged in has to enter the new one)' : ''}. ${REMOTE
+    ? yellow('Set LIGHTS_PIN to the new PIN too, or lights can\'t reach the server from here.') : 'This computer never does.'}`);
 }
 
 function sunToday(loc) {
@@ -610,7 +655,7 @@ function sunToday(loc) {
 }
 
 function openUi(page = '') {
-  const url = `http://localhost:${PORT}${page}`;
+  const url = `${REMOTE || `http://localhost:${PORT}`}${page}`;
   if (process.platform === 'darwin') execFileSync('open', [url]);
   console.log(url);
 }
@@ -637,6 +682,9 @@ async function service(sub) {
   if (process.platform !== 'darwin') throw new CliError('"lights service" is macOS only. Elsewhere, run "node server.js" from your init system.');
   const domain = `gui/${process.getuid()}`;
   if (sub === 'install') {
+    if (REMOTE) {
+      throw new CliError(`LIGHTS_SERVER is set, so lights uses the server on ${REMOTE_HOST}. A second one on this Mac would run every alarm twice, so it isn't installed. To run the server here instead, remove LIGHTS_SERVER first.`);
+    }
     if (await serverUp()) { await request('POST', '/api/shutdown').catch(() => {}); await sleep(800); }
     fs.mkdirSync(path.dirname(PLIST), { recursive: true });
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -663,6 +711,11 @@ async function service(sub) {
   }
   const running = await serverUp();
   const env = savedServiceEnv();
+  if (REMOTE) {
+    console.log(`  Server:   ${running ? green(`running on ${REMOTE}`) : red(`not answering on ${REMOTE}`)} ${dim('(LIGHTS_SERVER)')}`);
+    console.log(`  Service:  ${env ? yellow('also installed on this Mac, so alarms run twice — remove it: lights service uninstall') : dim('not on this Mac (good: the server runs on the other computer)')}`);
+    return;
+  }
   console.log(`  Service:  ${env ? green('installed (starts at login)') : yellow('not installed — run "lights service install"')}`);
   if (env) console.log(`  Settings: ${Object.keys(env).length ? envLine(env) : dim('none saved (LIGHTS_* variables set when installing are kept)')}`);
   console.log(`  Server:   ${running ? green(`running on http://localhost:${PORT}`) : dim('not running')}`);

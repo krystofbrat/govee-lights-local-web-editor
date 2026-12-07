@@ -36,7 +36,7 @@ A web app and `lights` terminal command for Govee lights, with sunrise alarms, s
 
 - **Node.js 20 or newer** (`node -v` to check). Get it from [nodejs.org](https://nodejs.org) or `brew install node`.
 - **Govee Wi-Fi lights.** Bluetooth-only models can't be controlled.
-- **macOS** for the full experience. The server itself runs anywhere Node does (Linux, a Raspberry Pi, Windows), but `lights service` (start at login), keeping the computer awake for alarms, and alarm notifications are macOS only. Elsewhere, run `node server.js` from systemd or your init system of choice.
+- **macOS** for the full experience. The server itself runs anywhere Node does (Linux, a Raspberry Pi, Windows), but `lights service` (start at login), keeping the computer awake for alarms, and alarm notifications are macOS only. Elsewhere, run `node server.js` from systemd or your init system of choice (see [A server that stays home](#a-server-that-stays-home-raspberry-pi)).
 - At least one of:
   - a **Govee API key** (free, needed for scenes and for lights without LAN Control), or
   - **LAN Control** switched on for your lights (works with no key and no internet).
@@ -61,9 +61,63 @@ Then:
    lights open                 # opens http://localhost:8420
    ```
 
-Not on macOS, or don't want it running at login? `npm start` (or `node server.js`) runs the server in the foreground. Any `lights` command also starts it in the background if it isn't running.
+Not on macOS, or don't want it running at login? `npm start` (or `node server.js`) runs the server in the foreground. Any `lights` command also starts it in the background if it isn't running (unless `LIGHTS_SERVER` points to another computer, see below).
 
 To use it from your phone, open the address the server prints at startup (like `http://192.168.1.20:8420`) on the same Wi-Fi.
+
+### A server that stays home (Raspberry Pi)
+
+Alarms only run while the server does, so a laptop you take with you misses them. A Raspberry Pi on the same Wi-Fi as the lights can run it all the time: a Pi 4, Pi 5 or Pi Zero 2 W is plenty. (Not a Raspberry Pi Pico: that's a microcontroller, and it can't run Node.js.)
+
+1. With *Raspberry Pi Imager*, put **Raspberry Pi OS Lite (64-bit)** on a microSD card. In its settings, set the hostname `lights`, a user name (like `pi`), your home Wi-Fi (not a guest network), **your time zone** (alarms use the Pi's clock), and turn on SSH.
+2. From your computer, `ssh pi@lights.local`, then install Node.js and the app:
+
+   ```sh
+   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+   sudo apt-get install -y nodejs git
+   git clone https://github.com/krystofbrat/govee-lights-local-web-editor.git ~/lights
+   mkdir -p ~/lights/data
+   ```
+
+3. Moving from a Mac? Bring your alarms, favorites and API key along, and stop the Mac's server so the alarms don't run twice. On the Mac, in the app's folder:
+
+   ```sh
+   lights service uninstall; lights stop
+   scp data/lights.json pi@lights.local:~/lights/data/
+   mv data data-old
+   ```
+
+4. On the Pi, start the server now and at every boot:
+
+   ```sh
+   sudo tee /etc/systemd/system/lights.service >/dev/null <<EOF
+   [Unit]
+   Description=Govee lights server
+   Wants=network-online.target
+   After=network-online.target
+
+   [Service]
+   User=$USER
+   WorkingDirectory=$HOME/lights
+   ExecStart=/usr/bin/node server.js
+   Restart=on-failure
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   sudo systemctl enable --now lights
+   ```
+
+   Its log: `journalctl -u lights -f`. To update: `cd ~/lights && git pull && sudo systemctl restart lights`.
+5. Open `http://lights.local:8420`. To keep using `lights` commands on your Mac, tell them where the server is:
+
+   ```sh
+   echo 'export LIGHTS_SERVER=lights.local' >> ~/.zshrc   # and LIGHTS_PIN=<your PIN>, if you set one
+   ```
+
+   Open a new Terminal window, and `lights` talks to the Pi. It never starts a server on the Mac (it warns you if the Mac still has one installed). `lights stop`, `restart`, `logs` and `dev` tell you how to do them on the Pi.
+
+The Mac-only parts (keeping the computer awake, alarm notifications, the battery warning) don't apply on a Pi. The Alarms tab still shows how each alarm went.
 
 ## Terminal
 
@@ -175,9 +229,11 @@ Everything is set in the app or with `lights` commands. These environment variab
 | `LIGHTS_ALLOW_SLEEP` | | Set to `1` to let the Mac sleep (alarms may not fire) |
 | `LIGHTS_NO_NOTIFY` | | Set to `1` for no Mac notifications about alarms that failed, were missed or may not run |
 | `LIGHTS_ALLOWED_HOSTS` | | Extra host names the web app may be opened at, comma-separated (like `lights.example.com,mac.lan`). Exact names only. `localhost`, `*.local`, `*.ts.net`, this computer's name and IP addresses always work |
+| `LIGHTS_SERVER` | | For `lights` commands: the address of a server on another computer, like `lights.local` or `192.168.1.20:8420` (port 8420 unless you give one). `lights` then uses it and never starts a server on this computer |
+| `LIGHTS_PIN` | | For `lights` commands with `LIGHTS_SERVER`: that server's PIN, if it has one |
 | `NO_COLOR` | | Turns off colors in `lights` output |
 
-On macOS, `lights service install` saves the `LIGHTS_*` variables that are set when you run it, so they still apply at login and after `lights restart`. `lights service status` shows them. To change them, set them and run `lights service install` again; to drop one, unset it first. Keep `LIGHTS_PORT` and `LIGHTS_DATA_DIR` in your shell profile too (like `~/.zshrc`), because `lights` commands need them to find the server. `GOVEE_API_KEY` is never saved there: the service file is readable by other users on the Mac, and the key is already kept safely in `data/`.
+On macOS, `lights service install` saves the `LIGHTS_*` variables that are set when you run it, so they still apply at login and after `lights restart`. `lights service status` shows them. To change them, set them and run `lights service install` again; to drop one, unset it first. Keep `LIGHTS_PORT` and `LIGHTS_DATA_DIR` in your shell profile too (like `~/.zshrc`), because `lights` commands need them to find the server. `GOVEE_API_KEY` and `LIGHTS_PIN` are never saved there: the service file is readable by other users on the Mac, and the key is already kept safely in `data/`.
 
 ## Troubleshooting
 
@@ -221,7 +277,7 @@ lib/health.js       how the cloud and Wi-Fi scans have been doing, for the devel
 lib/trial.js        "try" a look for a few seconds, then undo or keep
 lib/library.js      scene pictures and categories (optional)
 lib/store.js        reads and writes data/lights.json
-lib/hosts.js        which host names the server answers to (blocks DNS rebinding), and requests from this computer
+lib/hosts.js        which host names the server answers to (blocks DNS rebinding), requests from this computer, and LIGHTS_SERVER
 lib/auth.js         the optional PIN: hashing, login cookies and slowing down guessing
 lib/service.js      the macOS start-at-login service file, with saved LIGHTS_* settings
 lib/commands.js     what words like "off", "40", "warm" or "fav cozy" mean, for the CLI and Siri/Shortcuts

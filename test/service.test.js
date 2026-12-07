@@ -4,10 +4,10 @@ import { serviceEnv, servicePlist } from '../lib/service.js';
 
 const base = { label: 'com.lights.server', node: '/opt/homebrew/bin/node', server: '/x/server.js', root: '/x', log: '/x/data/server.log' };
 
-test('only non-empty LIGHTS_* settings are saved with the service, never the API key', () => {
+test('only non-empty LIGHTS_* settings are saved with the service, never the API key or LIGHTS_PIN', () => {
   const env = serviceEnv({
     LIGHTS_PORT: '8500', LIGHTS_ALLOWED_HOSTS: 'lights.example.com', LIGHTS_ALLOW_SLEEP: '',
-    GOVEE_API_KEY: 'secret', PATH: '/usr/bin', NO_COLOR: '1', lights_port: '1',
+    GOVEE_API_KEY: 'secret', LIGHTS_PIN: '4821', PATH: '/usr/bin', NO_COLOR: '1', lights_port: '1',
   });
   assert.deepEqual(env, { LIGHTS_ALLOWED_HOSTS: 'lights.example.com', LIGHTS_PORT: '8500' });
 });

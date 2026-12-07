@@ -235,7 +235,7 @@ const FILES = [
   ['lib/health.js', 'how the cloud and the Wi-Fi scans have been doing, for this page'],
   ['lib/commands.js', 'what the words in “lights desk warm 40” and in Siri Shortcuts mean'],
   ['lib/auth.js', 'the optional PIN: a salted hash, and the cookie a device gets for it'],
-  ['lib/hosts.js', 'which names the server answers to, and which requests come from this computer'],
+  ['lib/hosts.js', 'which names the server answers to, which requests come from this computer, and where the lights command finds a server on another computer'],
   ['lib/service.js', 'the macOS service that starts the server at login'],
   ['lib/trial.js', 'try a look for a few seconds, then undo or keep'],
   ['lib/library.js', 'scene pictures and categories (optional)'],

@@ -208,7 +208,7 @@ const section = (title, body, extra = '') => `<section class="section"><div clas
 // ---------- How it works ----------
 
 const TIMINGS = [
-  ['Look for lights on Wi-Fi (multicast scan)', 'every 60 s', 'lib/devices.js'],
+  ['Look for lights on Wi-Fi (multicast and broadcast scan, plus addresses added in Settings)', 'every 60 s', 'lib/devices.js'],
   ['Ask each Local Wi-Fi light for its state', 'every 10 s, and 0.6 s after a command', 'lib/devices.js'],
   ['Give up on Local Wi-Fi and use the cloud', 'no answer for 3 min', 'lib/devices.js'],
   ['Ask Govee for cloud-only lights’ state', 'every 5 min (saves the daily quota)', 'lib/devices.js'],
@@ -227,7 +227,7 @@ const FILES = [
   ['server.js', 'HTTP API and live updates; starts everything else'],
   ['bin/lights.js', 'the lights command; talks to the server over HTTP like the web app does'],
   ['lib/devices.js', 'merges LAN and cloud lights and sends each command the fastest way'],
-  ['lib/lan.js', 'Govee’s LAN protocol: JSON over UDP (scan on 4001, answers on 4002, commands on 4003)'],
+  ['lib/lan.js', 'Govee’s LAN protocol: JSON over UDP (scan on 4001 by multicast, broadcast and addresses added by hand, answers on 4002, commands on 4003)'],
   ['lib/cloud.js', 'Govee Developer API v2 client'],
   ['lib/fades.js', 'sunrise and fade-out engine'],
   ['lib/scheduler.js', 'alarms, how their last run went and why the next may not work, and sleep timers'],
@@ -302,7 +302,7 @@ const CHECKS = {
     hint: 'Looks for lights on this Wi-Fi for 4 seconds.',
     describe: (r) => (r.answered.length
       ? { ok: true, text: `${plural(r.answered.length, 'light')} answered: ${r.answered.map((x) => `${x.name} (${x.ip})`).join(', ')}.` }
-      : { ok: false, text: `No light answered in ${r.waited / 1000} s on ${r.interfaces.join(', ') || 'any network'}. Is LAN Control on in the Govee Home app, and is this Mac on the same Wi-Fi as the lights?` }),
+      : { ok: false, text: `No light answered in ${r.waited / 1000} s on ${r.interfaces.join(', ') || 'any network'}. Is LAN Control on in the Govee Home app, and is this computer on the same Wi-Fi as the lights? If the router blocks the scan, add a light’s address in the app: Settings → Lights.` }),
   },
   cloud: {
     label: 'Check Govee cloud', icon: 'cloud', path: '/api/dev/cloud-check',
@@ -475,7 +475,9 @@ function describe(x) {
     const out = x.dir === 'out';
     const who = x.cmd === 'scan' ? (out ? 'Everyone' : d.sku || '') : nameByIp(x.ip);
     const lines = {
-      scan: () => (out ? 'Who’s there? (multicast to 239.255.255.250:4001)' : `Here I am: ${d.device || '?'}`),
+      scan: () => (out
+        ? `Who’s there? (multicast to 239.255.255.250:4001${d.broadcast?.length ? `, broadcast to ${d.broadcast.join(', ')}` : ''}${d.direct?.length ? `, and asked ${d.direct.join(', ')} directly` : ''})`
+        : `Here I am: ${d.device || '?'}`),
       devStatus: () => (out ? 'What’s your state?' : `${d.onOff === 1 ? 'On' : 'Off'} · ${d.brightness}% · ${+d.colorTemInKelvin ? `${d.colorTemInKelvin} K` : rgb(d.color)}`),
       turn: () => `Turn ${d.value ? 'on' : 'off'}`,
       brightness: () => `Brightness ${d.value}%`,
@@ -583,7 +585,7 @@ const ROUTE_INFO = {
   'DELETE /api/favorites/:id': ['Delete a favorite.'],
   'POST /api/devices/:id': ['Rename ("name") or hide ("hidden") a light. An empty name goes back to Govee’s.', { name: 'Desk lamp' }],
   'DELETE /api/devices/:id': ['Forget a light you no longer have.'],
-  'POST /api/settings': ['"apiKey" checks a Govee API key, then saves it; an empty one removes it. "location": "50.08, 14.43" sets where you are (for sun times), null removes it.', { location: '50.08, 14.43' }],
+  'POST /api/settings': ['"apiKey" checks a Govee API key, then saves it; an empty one removes it. "location": "50.08, 14.43" sets where you are (for sun times), null removes it. "lanIps": ["192.168.0.23"] are light addresses every Wi-Fi scan also asks directly, for lights it doesn’t reach.', { location: '50.08, 14.43' }],
   'GET /api/auth': ['Whether a PIN is set, and whether this request may use the API (always from this computer).'],
   'POST /api/login': ['Check the PIN and get a session cookie that lasts a year. Five wrong tries in a row, then 30 s between tries.', { pin: '1234' }],
   'POST /api/pin': ['Set ("pin": "4821") or remove ("pin": null) the PIN. From other devices, "current" must be the current PIN. Logs out every other device.', { pin: '4821' }],

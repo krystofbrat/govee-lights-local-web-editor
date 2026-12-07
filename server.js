@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { format } from 'node:util';
 import { loadStore, ROOT, DATA_DIR } from './lib/store.js';
 import { CloudApi } from './lib/cloud.js';
-import { Lan } from './lib/lan.js';
+import { Lan, parseIpList } from './lib/lan.js';
 import { Devices, UserError, SCENE_KINDS } from './lib/devices.js';
 import { Fades } from './lib/fades.js';
 import { Scheduler } from './lib/scheduler.js';
@@ -47,7 +47,7 @@ const cloud = new CloudApi({
     devPush(traffic, 'traffic', { via: 'cloud', ...r, payload: small(r.payload), response: small(r.response) });
   },
 });
-const lan = new Lan();
+const lan = new Lan({ scanAlso: () => data.lanIps });
 const devices = new Devices({ store, cloud, lan });
 const fades = new Fades(devices);
 const library = (devices.library = new SceneLibrary());
@@ -85,6 +85,7 @@ function snapshot() {
       cloudError: devices.cloudError,
       lanReady: lan.ready,
       lanError: lan.error,
+      lanIps: data.lanIps,
       usage: data.usage.day === today() ? data.usage.count : 0,
       location: data.location,
       port: PORT,
@@ -352,6 +353,17 @@ route('DELETE', '/api/devices/:id', (req, res, body, p) => {
 });
 
 route('POST', '/api/settings', async (req, res, body) => {
+  // Addresses of lights the Wi-Fi scan doesn't reach (a router dropping it): they're asked directly
+  if (body.lanIps !== undefined) {
+    const { ips, bad } = parseIpList(body.lanIps);
+    if (bad.length) throw new UserError(`"${bad[0]}" isn't a light's address. It looks like 192.168.0.23 (your router lists them)`);
+    if (ips.length > 32) throw new UserError('That\'s more addresses than lights: 32 at most');
+    data.lanIps = ips;
+    store.save();
+    lan.scan(); // ask them now, so the answer shows up in a moment
+    devices.changed();
+    if (body.location === undefined && body.apiKey === undefined) return { ok: true, lanIps: ips };
+  }
   if (body.location !== undefined) {
     const off = body.location === null || body.location === '' || body.location === 'off';
     const loc = off ? null : parseLatLon(body.location);

@@ -137,6 +137,7 @@ lights alarm add 23:30 off daily --for 15 --lights bedroom
 lights alarm add sunset-30 on --fav cozy       # 30 min before the sun sets
 lights location 50.08 14.43    # where you are, for sunrise/sunset times
 lights pin 482193              # other devices need this PIN (lights pin off)
+lights lan add 192.168.0.23    # a light the Wi-Fi scan can't find (lights lan: which answer)
 lights alarms                  # list, with how each last ran; lights alarm off|on|rm|test <n>
 lights group add bedroom lamp strip
 lights restart | logs          # server control
@@ -243,7 +244,7 @@ On macOS, `lights service install` saves the `LIGHTS_*` variables that are set w
 - **"Govee rate limit reached"**: wait a minute; see *Cloud limits* above.
 - **Alarm didn't fire**: look under the alarm in the Alarms tab (or run `lights alarms`). *Missed* means the Mac was asleep (on battery or with the lid closed) or the server wasn't running; otherwise it says which lights didn't answer and why. `lights service status` and `lights logs` (every line has its time) tell you more.
 - **No notifications**: allow *Script Editor* in *System Settings → Notifications*, then try *Send a test notification* on the developer page (Overview → Checks).
-- **Lights only use the cloud, even with LAN Control on**: the Mac has to be on the same Wi-Fi as the lights (not a phone hotspot or a guest network). *Scan Wi-Fi now* on the developer page shows which lights answer.
+- **Lights only use the cloud, even with LAN Control on**: the Mac has to be on the same Wi-Fi as the lights (not a phone hotspot or a guest network). *Scan Wi-Fi now* on the developer page shows which lights answer. Some routers block the scan (look for *IGMP snooping* or *multicast* in its settings). The scan is also sent as a broadcast, and if that's blocked too, find the light in your router's list of devices, give it a fixed address there, and add it in *Settings → Lights → Lights the scan can't find* (or `lights lan add 192.168.0.23`): it's then asked directly. If it still doesn't answer, that model doesn't have LAN Control.
 - **"Unknown host"**: the app was opened at a name it doesn't know, like a custom DNS name or a reverse proxy. To keep other websites out, it only answers to `localhost`, `*.local`, Tailscale `*.ts.net` names, this computer's name and IP addresses. Add other names to `LIGHTS_ALLOWED_HOSTS`.
 - **Changed the code?** `lights restart`.
 
@@ -267,7 +268,7 @@ It only looks, except for the API tab, whose requests are real and change your l
 ```text
 server.js           HTTP API and live updates (server-sent events); starts everything else
 bin/lights.js       the `lights` CLI; talks to the server over HTTP
-lib/lan.js          Govee LAN protocol (UDP multicast scan on 4001, replies on 4002, commands on 4003)
+lib/lan.js          Govee LAN protocol (UDP scan on 4001 by multicast, broadcast and saved addresses, replies on 4002, commands on 4003)
 lib/cloud.js        Govee Developer API v2 client
 lib/devices.js      merges LAN and cloud lights and sends each command over the fastest route
 lib/fades.js        sunrise and fade-out engine

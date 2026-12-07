@@ -76,6 +76,7 @@ ${bold('lights')} — control your Govee lights from the terminal
   lights location ${dim('<lat> <lon> | off')}  where you are, for alarms at sunrise/sunset ${dim('(e.g. 50.08 14.43)')}
   lights pin ${dim('<digits> | off')}         a PIN other devices need for the web app ${dim('(this computer never does)')}
   lights refresh                   look for lights again
+  lights lan ${dim('[add|rm <address>]')}    lights the Wi-Fi scan can't find ${dim('(their address, from your router)')}
   lights service install           run at login ${dim('(needed for alarms to fire reliably; keeps LIGHTS_* settings)')}
   lights service uninstall | status
   lights start | stop | restart | logs
@@ -249,7 +250,7 @@ const ownTimes = (a) => dayTimeGroups(a).filter((g) => g.time !== a.time);
 const COMMANDS = new Set([
   'on', 'off', 'toggle', 'status', 'ls', 'list', 'bright', 'brightness', 'dim', 'color', 'temp', 'scene', 'scenes',
   'music', 'fav', 'favorite', 'favs', 'favorites', 'sleep', 'timer', 'timers', 'alarm', 'alarms', 'group', 'groups',
-  'open', 'ui', 'key', 'location', 'pin', 'refresh', 'scan',
+  'open', 'ui', 'key', 'location', 'pin', 'refresh', 'scan', 'lan',
 ]);
 /** "lights <value>" shortcuts: brightness, color or white (lib/commands.js, shared with Siri/Shortcuts) */
 function valueAction(w) {
@@ -349,6 +350,7 @@ async function main(argv) {
       process.stderr.write(dim('Looking for lights…\n'));
       return printStatus(await request('POST', '/api/refresh', { full: true }));
     }
+    case 'lan': return lanAddresses(S, rest);
     default: {
       const [action, label] = valueAction(args[i]);
       return act(target, action, label);
@@ -369,6 +371,32 @@ function devTunnel() {
   console.log(`The developer page only opens on the computer running the server. To open it from here, run:
   ${bold(`ssh -N -L ${port}:localhost:${port} <user>@${new URL(REMOTE).hostname}`)}   ${dim('(<user> is your user name there, like pi)')}
 then open ${bold(`http://localhost:${port}/dev`)}. Ctrl-C in the ssh window closes it.`);
+}
+
+/** Lights the Wi-Fi scan can't find (some routers drop it): `lights lan add|rm <address…>`, or list them */
+async function lanAddresses(S, rest) {
+  const sub = (rest[0] || '').toLowerCase();
+  if (['add', 'rm', 'remove', 'delete'].includes(sub)) {
+    const given = rest.slice(1);
+    if (!given.length) throw new CliError(`Usage: lights lan ${sub} <address> [address…]   (like 192.168.0.23, from your router's list of devices)`);
+    const saved = S.settings.lanIps || [];
+    const add = sub === 'add';
+    await request('POST', '/api/settings', { lanIps: add ? [...saved, ...given] : saved.filter((ip) => !given.includes(ip)) });
+    if (!add) return console.log(`${green('✓')} Removed ${given.join(', ')}`);
+    process.stderr.write(dim('Asking it… '));
+    await sleep(1500);
+    process.stderr.write('\n');
+    S = await request('GET', '/api/state');
+  } else if (sub) throw new CliError('Usage: lights lan [add|rm <address…>]');
+  const ips = S.settings.lanIps || [];
+  const local = S.devices.filter((d) => d.via.startsWith('lan')).length;
+  console.log(`\n  ${S.settings.lanReady ? `Local Wi-Fi: ${local} of ${S.devices.length} light${S.devices.length === 1 ? '' : 's'} answering` : red(`Local Wi-Fi is off: ${S.settings.lanError}`)}`);
+  for (const ip of ips) {
+    const d = S.devices.find((x) => x.ip === ip && x.via.startsWith('lan'));
+    console.log(`  ${d ? green('✓') : red('✗')} ${pad(ip, 15)}  ${d ? `${d.name} answers` : dim('no answer: is LAN Control on for this light? Not every model has it')}`);
+  }
+  console.log(dim(ips.length ? '\n  Remove one: lights lan rm <address>\n'
+    : '\n  If the scan doesn\'t find a light, add its address (from your router\'s list of devices): lights lan add 192.168.0.23\n'));
 }
 
 function resolveLocal(S, ref) {

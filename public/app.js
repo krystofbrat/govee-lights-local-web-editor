@@ -80,6 +80,7 @@ const ui = {
   apiKey: '',
   savingKey: false,
   location: '',        // what's typed in a location field
+  lanIp: '',           // what's typed in the "Lights the scan can't find" field
   locked: false,       // the server wants a PIN from this device, see start()
   auth: { pin: false, ok: true, local: false },
   pinEntry: '', pinError: '', pinBusy: false, newPin: '', currentPin: '',
@@ -1243,6 +1244,7 @@ function viewSettings() {
           <span class="hint">Show</span>${smallSwitch('hide-dev', `data-id="${d.id}"`, !d.hidden, `Show ${d.name}`)}
         </div>`).join('')}</div>` : '<p class="muted">No lights found yet.</p>'}
       <p class="hint" style="margin-top:10px">Lights are remembered, so they show up right away after a restart even before they reconnect. “Local Wi-Fi” lights respond instantly and work without internet. To enable it: Govee Home app → the light → ⚙ → <b>LAN Control</b> on.</p>
+      ${st.lanError ? '' : lanAddresses(st)}
     </section>
 
     <section class="section">
@@ -1285,6 +1287,22 @@ lights alarm add 7:00 wake weekdays
 lights alarm add sunset-30 on
 lights help               <span class="c"># everything else</span></pre>
     </section>`;
+}
+
+/** Lights the Wi-Fi scan can't find (some routers drop it): their addresses, which the server asks directly */
+function lanAddresses(st) {
+  const rows = (st.lanIps || []).map((ip) => {
+    const d = S.devices.find((x) => x.ip === ip && x.via.startsWith('lan'));
+    return `<div class="list-row" data-key="ip-${esc(ip)}">${icon('wifi')}<div class="grow"><b>${esc(ip)}</b>
+        <div class="meta">${d ? `${esc(d.name)} answers on Local Wi-Fi` : 'No answer yet. Is LAN Control on for this light? Not every model has it.'}</div></div>
+        <button class="btn small ghost" data-action="remove-lan-ip" data-ip="${esc(ip)}">Remove</button></div>`;
+  }).join('');
+  return `<div class="field" style="margin-top:14px"><span class="field-label">Lights the scan can't find</span>
+      ${rows ? `<div class="list">${rows}</div>` : ''}
+      <div class="input-row"><input class="input" inputmode="decimal" placeholder="Light's address, e.g. 192.168.0.23" data-input="lan-ip" value="${esc(ui.lanIp)}" aria-label="Light's address" autocomplete="off">
+        <button class="btn" data-action="add-lan-ip">Add</button></div>
+      <p class="hint">Some routers block the scan that finds lights on your Wi-Fi. Look the light up in your router's list of devices (and give it a fixed address there), then add its address here: it's asked directly.</p>
+    </div>`;
 }
 
 // ---------- render ----------
@@ -1717,6 +1735,12 @@ const actions = {
     if (!confirm('Remove the PIN? Anyone on your Wi-Fi will be able to use the app again.')) return;
     changePin(null, 'PIN removed');
   },
+  'add-lan-ip'() {
+    const ip = ui.lanIp.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return toast("Type the light's address, like 192.168.0.23", 'error');
+    saveLanIps([...(S.settings.lanIps || []), ip], `Asking ${ip}…`);
+  },
+  'remove-lan-ip'(el) { saveLanIps((S.settings.lanIps || []).filter((x) => x !== el.dataset.ip), 'Removed'); },
   async 'remove-location'() {
     const n = S.alarms.filter((a) => a.enabled && parseSunTime(a.time)).length;
     if (!confirm(n ? `Remove your location? ${n} alarm${n === 1 ? '' : 's'} at sunrise or sunset won’t run until you set it again.` : 'Remove your location?')) return;
@@ -1742,6 +1766,18 @@ async function changePin(pin, done) {
   try {
     await api('POST', '/api/pin', { pin, current: ui.currentPin });
     ui.newPin = ui.currentPin = '';
+    toast(done);
+    render();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveLanIps(list, done) {
+  try {
+    const r = await api('POST', '/api/settings', { lanIps: list });
+    S.settings.lanIps = r.lanIps;
+    ui.lanIp = '';
+    const input = $('[data-input="lan-ip"]');
+    if (input) input.value = ''; // a focused field keeps what was typed through a render
     toast(done);
     render();
   } catch (e) { toast(e.message, 'error'); }
@@ -1801,6 +1837,7 @@ const inputs = {
   'draft-time'(el) { setDraft({ times: { ...draft().times, [el.dataset.day]: el.value } }); },
   'api-key'(el) { ui.apiKey = el.value; },
   location(el) { ui.location = el.value; },
+  'lan-ip'(el) { ui.lanIp = el.value; },
   'pin-entry'(el) { ui.pinEntry = el.value; },
   'new-pin'(el) { ui.newPin = el.value; },
   'current-pin'(el) { ui.currentPin = el.value; },
@@ -1867,6 +1904,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' && e.target.dataset?.input === 'api-key') actions['save-key']();
   if (e.key === 'Enter' && e.target.dataset?.input === 'location') actions['save-location']();
+  if (e.key === 'Enter' && e.target.dataset?.input === 'lan-ip') actions['add-lan-ip']();
   if (e.key === 'Enter' && e.target.dataset?.input === 'pin-entry') actions.login();
   if (e.key === 'Enter' && e.target.dataset?.input === 'new-pin') actions['save-pin']();
 });

@@ -17,6 +17,7 @@ const ICONS = {
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><path d="M12 2v10"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
   bulb: '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 8.8V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8.8"/><path d="M10 21v-6h4v6"/>',
   sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   alarm: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
@@ -278,11 +279,6 @@ function sunriseGradient(endBrightness = 100, endKelvin = 4000) {
   return `linear-gradient(90deg, ${stops.join(', ')})`;
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-}
-
 const viaLabel = (d) => (d.via !== 'unreachable' && !isOnline(d) ? 'Offline'
   : { 'lan+cloud': 'Local Wi-Fi', lan: 'Local Wi-Fi', cloud: 'Govee cloud', unreachable: 'Not reachable' }[d.via]);
 
@@ -423,9 +419,10 @@ function renderBanner() {
 // ---------- Lights tab ----------
 
 function card({ ref, key, name, sub, on, offline, color, bri, group }) {
-  return `<article class="card ${group ? 'group' : ''} ${on ? 'on' : ''} ${offline ? 'offline' : ''}" data-key="${key}" style="--c:${color}">
+  // --b: how bright it is (0 when off), so a brighter light colors its tile more
+  return `<article class="card ${group ? 'group' : ''} ${on ? 'on' : ''} ${offline ? 'offline' : ''}" data-key="${key}" style="--c:${color};--b:${on ? (bri / 100).toFixed(2) : 0}">
     <button class="card-main" data-action="open" data-target="${ref}" aria-label="${esc(name)} controls">
-      <span class="bulb" aria-hidden="true"></span>
+      <span class="bulb" aria-hidden="true">${icon(group ? 'home' : 'bulb')}</span>
       <span class="card-text"><span class="card-name">${esc(name)}</span><span class="card-sub">${sub}</span></span>
     </button>
     ${powerSwitch(ref, on, name)}
@@ -473,9 +470,6 @@ function hero(devs) {
   const bri = on.length ? Math.round(on.reduce((s, d) => s + (d.state.brightness ?? 100), 0) / on.length) : 100;
   const next = S.upcoming[0];
   const alarm = next && S.alarms.find((a) => a.id === next.id);
-  // The card glows with the colors the lights are showing right now
-  const spots = ['0% 0%', '100% 0%', '50% 120%'];
-  const glow = on.slice(0, 3).map((d, i) => `radial-gradient(60% 120% at ${spots[i]}, color-mix(in srgb, ${lightHex(d)} 26%, transparent), transparent 75%)`).join(', ');
   const unreachable = offline === devs.length;
   const status = unreachable ? `Can't reach your light${devs.length > 1 ? 's' : ''}`
     : !on.length ? 'Everything is off' : on.length === devs.length ? (devs.length === 1 ? 'Your light is on' : `All ${devs.length} lights on`) : `${on.length} of ${devs.length} lights on`;
@@ -487,10 +481,10 @@ function hero(devs) {
     offline && !unreachable && `<span class="hero-meta warn">${icon('wifi')}${offline} offline</span>`,
   ].filter(Boolean).join('');
   const help = unreachable ? `<p class="hero-help">${icon('wifi')}<span>They're saved — no need to set anything up again. Once this Mac is on the same Wi-Fi as the lights${S.settings.hasKey ? ' and online' : ''}, they reconnect by themselves. <button class="link" data-action="refresh">Try now</button></span></p>` : '';
-  return `<section class="hero ${on.length ? 'lit' : ''}" style="${glow ? `--glow:${glow}` : ''}">
+  return `<section class="hero">
     <div class="hero-top">
-      <div class="grow"><p class="hero-hi">${greeting()}</p><h1>${status}</h1>${meta ? `<div class="hero-metas">${meta}</div>` : ''}${help}</div>
-      ${unreachable ? '' : `<button class="power-big" data-action="all-power" data-on="${on.length ? 0 : 1}" aria-pressed="${on.length > 0}" aria-label="${on.length ? 'Turn all lights off' : 'Turn all lights on'}"><span class="power-ring">${icon('power')}</span><span>${on.length ? 'All off' : 'All on'}</span></button>`}
+      <div class="grow"><h1>${status}</h1>${meta ? `<div class="hero-metas">${meta}</div>` : ''}${help}</div>
+      ${unreachable ? '' : `<button class="power-big" data-action="all-power" data-on="${on.length ? 0 : 1}" aria-pressed="${on.length > 0}" aria-label="${on.length ? 'Turn all lights off' : 'Turn all lights on'}">${icon('power')}<span>${on.length ? 'All off' : 'All on'}</span></button>`}
     </div>
     ${unreachable ? '' : `<div class="slider-row" style="--c:${lightHex(lead(devs))}">${icon('sun')}${range({ input: 'brightness', target: 'all', value: bri, cls: on.length ? '' : 'off', label: 'Brightness of all lights' })}<output>${bri}%</output></div>
     ${looks('all', { add: on.length > 0 })}`}
@@ -592,7 +586,7 @@ function sheetControl() {
     more: () => paneMore(ref, caps.more),
   }[pane]();
   return sheetFrame(targetName(ref), `
-      <span class="bulb big ${on ? 'lit' : ''}" style="--c:${color}" aria-hidden="true"></span>
+      <span class="bulb big ${on ? 'lit' : ''}" style="--c:${color}" aria-hidden="true">${icon(ref.startsWith('device:') ? 'bulb' : 'home')}</span>
       <div class="grow"><h2>${esc(targetName(ref))}</h2><p>${esc(sub)}</p></div>
       ${powerSwitch(ref, on, targetName(ref))}${closeBtn()}`, `
       <div class="slider-row" style="--c:${color}">${icon('sun')}${range({ input: 'brightness', target: ref, value: bri, cls: on ? '' : 'off', label: 'Brightness' })}<output>${main.state.dim || bri}%</output></div>
@@ -1237,7 +1231,7 @@ function viewSettings() {
       <div class="section-head"><h2>Lights</h2><button class="btn small ghost" data-action="refresh">${icon('refresh')}Scan again</button></div>
       ${st.lanError ? callout(`Local control is off: ${esc(st.lanError)}`, 'error') : ''}
       ${S.devices.length ? `<div class="list">${S.devices.map((d) => `<div class="list-row" data-key="s-${d.id}">
-          <span class="bulb ${isOn(d) ? 'lit' : ''}" style="--c:${lightHex(d)};width:28px;height:28px" aria-hidden="true"></span>
+          <span class="bulb sm ${isOn(d) ? 'lit' : ''}" style="--c:${lightHex(d)}" aria-hidden="true">${icon('bulb')}</span>
           <div class="grow"><input class="input" value="${esc(d.customName)}" placeholder="${esc(d.name)}" data-change="rename" data-id="${d.id}" aria-label="Name for ${esc(d.name)}" maxlength="40">
             <div class="meta">${esc(d.sku)} · <span class="badge-via ${!isOnline(d) ? 'off' : d.via.startsWith('lan') ? 'lan' : ''}">${viaLabel(d)}</span>${d.ip ? ` · ${d.ip}` : ''}${!isOnline(d) && d.seenAt ? ` · last seen ${esc(fmtAgo(d.seenAt))}` : ''}</div></div>
           ${d.via === 'unreachable' ? `<button class="btn small ghost" data-action="forget-dev" data-id="${d.id}" title="Remove a light you no longer have">Forget</button>` : ''}

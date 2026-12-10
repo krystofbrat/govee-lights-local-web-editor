@@ -49,14 +49,6 @@ const ICONS = {
   minus: '<path d="M5 12h14"/>',
 };
 
-// One-tap looks, shown next to the user's favorites
-const LOOKS = [
-  { id: 'bright', name: 'Bright', action: { kelvin: 5000, brightness: 100 } },
-  { id: 'relax', name: 'Relax', action: { kelvin: 2700, brightness: 50 } },
-  { id: 'focus', name: 'Focus', action: { kelvin: 6000, brightness: 100 } },
-  { id: 'movie', name: 'Movie', action: { color: '#3b30ff', brightness: 12 } },
-  { id: 'night', name: 'Night light', action: { kelvin: 2000, brightness: 4 } },
-];
 const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // ---------- state ----------
@@ -76,6 +68,7 @@ const ui = {
   hs: {},              // target -> { h, s } for the hue/saturation sliders
   music: {},           // target -> { mode, sensitivity, autoColor }
   sceneEdit: false,    // tapping a scene deletes it instead of turning it on
+  looksEdit: false,    // tapping a favorite on the Lights tab opens its editor instead of turning it on
   sceneCat: '',        // Govee scene category shown ('' = all)
   tryFirst: saved.get('tryFirst', true), // tapping a scene or color only tries it, see trialBar
   apiKey: '',
@@ -446,8 +439,12 @@ function groupCard(ref, name, devs) {
   return card({ ref, key: ref, name, sub, on: onDevs.length > 0, offline, color: lightHex(lead(devs)), bri, group: true });
 }
 
-/** Built-in looks plus the user's favorites and recent scenes, as one-tap buttons for `ref` */
-function looks(ref, { add = false, compact = false, favs = true, scenes = true } = {}) {
+/**
+ * The user's favorites and recent scenes, as one-tap buttons for `ref`. editable: an Edit button at the end, which
+ * turns the row into one where a tap opens the favorite's editor.
+ */
+function looks(ref, { add = false, compact = false, favs = true, scenes = true, editable = false } = {}) {
+  if (editable && ui.looksEdit) return looksEditing();
   const btn = (attrs, name, action, text = describeAction(action)) => `<button class="look" style="--c:${actionHex(action)}" data-target="${ref}" ${attrs}>
       <span class="look-dot" aria-hidden="true"></span><span class="look-text"><span class="look-name">${esc(name)}</span>${compact ? '' : `<small>${esc(text)}</small>`}</span></button>`;
   // One light: save its look to use anywhere. Several: save each light's own look, e.g. a scene set up in the Govee app
@@ -459,9 +456,21 @@ function looks(ref, { add = false, compact = false, favs = true, scenes = true }
     ${(favs ? S.favorites : []).map((f) => btn(`data-action="apply-fav" data-id="${f.id}" data-key="lf-${f.id}"`, f.name, f.action, favText(f))).join('')}
     ${mine.filter((m) => recent.has(m)).map((m) => `<button class="look scene" data-action="my-scene" data-id="${m.id}" data-target="${ref}" data-key="ls-${m.id}">
       <span class="look-dot scene" aria-hidden="true">${picture(scenePic(m))}</span><span class="look-text"><span class="look-name">${esc(m.name)}</span>${compact ? '' : `<small>${SCENE_KINDS[m.kind]}</small>`}</span></button>`).join('')}
-    ${LOOKS.map((l) => btn(`data-action="look" data-look="${l.id}" data-key="ll-${l.id}"`, l.name, l.action)).join('')}
     ${add ? `<button class="look add" data-action="${single ? 'save-fav' : 'capture-fav'}" data-target="${ref}" data-key="l-add">${icon('star')}<span class="look-text"><span class="look-name">${single ? 'Save current' : "Save what's on now"}</span>${compact ? '' : '<small>as a favorite</small>'}</span></button>` : ''}
+    ${editable ? `<button class="look add" data-action="looks-edit" data-key="l-edit" aria-label="Edit favorites">${icon('edit')}<span class="look-text"><span class="look-name">Edit</span></span></button>` : ''}
   </div>`;
+}
+
+/** The favorites row while editing: a tap opens the favorite's editor (name, color or white, brightness) */
+function looksEditing() {
+  const circle = (attrs, ic, name) => `<button class="look add" ${attrs}>${icon(ic)}<span class="look-text"><span class="look-name">${name}</span></span></button>`;
+  return `<div class="looks editing" role="group" aria-label="Edit favorites">
+    ${S.favorites.map((f) => `<button class="look" style="--c:${actionHex(f.action)}" data-action="edit-fav" data-id="${f.id}" data-key="lf-${f.id}" aria-label="Edit ${esc(f.name)}">
+      <span class="look-dot" aria-hidden="true">${icon('edit')}</span><span class="look-text"><span class="look-name">${esc(f.name)}</span></span></button>`).join('')}
+    ${circle('data-action="new-fav" data-key="l-new"', 'plus', 'New')}
+    ${circle('data-action="looks-edit" data-key="l-edit"', 'check', 'Done')}
+  </div>
+  <p class="hint">Tap one to change its name, color or white, and brightness, or to delete it.${S.favorites.some((f) => f.lights) ? ' One saved from “what’s on now” keeps each light’s own look: set the lights how you want them, then tap Update in it.' : ''}</p>`;
 }
 
 function hero(devs) {
@@ -487,7 +496,7 @@ function hero(devs) {
       ${unreachable ? '' : `<button class="power-big" data-action="all-power" data-on="${on.length ? 0 : 1}" aria-pressed="${on.length > 0}" aria-label="${on.length ? 'Turn all lights off' : 'Turn all lights on'}">${icon('power')}<span>${on.length ? 'All off' : 'All on'}</span></button>`}
     </div>
     ${unreachable ? '' : `<div class="slider-row" style="--c:${lightHex(lead(devs))}">${icon('sun')}${range({ input: 'brightness', target: 'all', value: bri, cls: on.length ? '' : 'off', label: 'Brightness of all lights' })}<output>${bri}%</output></div>
-    ${looks('all', { add: on.length > 0 })}`}
+    ${looks('all', { add: on.length > 0, editable: true })}`}
   </section>`;
 }
 
@@ -775,10 +784,6 @@ function viewScenes() {
     <section class="section">
       <div class="section-head"><h2>Apply to</h2></div>
       <div class="chips scroll" role="group" aria-label="Apply to">${allTargets().map((t) => `<button class="chip" data-action="scenes-target" data-target="${t.ref}" aria-pressed="${t.ref === ref}">${esc(t.name)}</button>`).join('')}</div>
-    </section>
-    <section class="section">
-      <div class="section-head"><h2>Quick looks</h2></div>
-      ${looks(ref, { favs: false, scenes: false })}
     </section>
     <section class="section">
       <div class="section-head"><h2>Favorites</h2><button class="btn small ghost" data-action="new-fav">${icon('plus')}New favorite</button></div>
@@ -1499,10 +1504,7 @@ const actions = {
   },
   'hide-scene'(el) { hideScene(el.dataset.kind, el.dataset.name, true); },
   'unhide-scene'(el) { hideScene(el.dataset.kind, el.dataset.name, false); },
-  look(el) {
-    const { action } = LOOKS.find((l) => l.id === el.dataset.look);
-    applyLook(el.dataset.target, action, { color: action.color || null, kelvin: action.kelvin || null, scene: null, brightness: action.brightness });
-  },
+  'looks-edit'() { ui.looksEdit = !ui.looksEdit; render(); },
   'reload-scenes'(el) { loadScenes(el.dataset.target, true); },
   music(el) {
     const ref = el.dataset.target;

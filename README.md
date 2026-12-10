@@ -24,7 +24,7 @@ A web app and `lights` terminal command for Govee lights, with sunrise alarms, s
 - **Govee cloud API**: Govee scenes, DIY scenes and snapshots, music mode, per-segment colors, and lights that don't have LAN Control.
 - **Alarms**: sunrise fade to wake up (from 0.1% deep red → warm → bright white), turn on, turn off with a fade-out, per weekday, with its own time on some days if you like (5:30 on Monday, 6:30 the rest of the week). At a clock time, or with the real sun: “30 minutes before sunset”, “at sunrise”.
 - **Alarms you can trust**: each alarm shows how its last run went (or that it was missed because the Mac was asleep), and a Mac notification warns you ahead of time if the next one may not run, like when the Mac is on battery.
-- **One-tap looks** (Bright, Relax, Focus, Movie, Night light) next to your own favorites, and a drag-to-pick **color wheel**.
+- **One-tap favorites**: it starts with Bright, Relax, Focus, Movie and Night light. Tap *Edit* next to them to change any one's color, white or brightness, delete it, or add your own. Plus a drag-to-pick **color wheel**.
 - **Dimmer than 1%**: 0.5%, 0.25% or 0.1% for a night light, below the lowest brightness Govee allows (see *Things to know*).
 - **Try before you keep**: trying a scene or color shows it for 10 seconds, then goes back unless you keep it.
 - **My scenes**: every scene you turn on is saved, so it's one tap away next time. *Edit* in the scene list deletes scenes you don't want, including Govee's own ones (only from this app; Govee keeps them, so they can be brought back).

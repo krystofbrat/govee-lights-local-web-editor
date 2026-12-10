@@ -325,6 +325,15 @@ button.hero-meta:hover { color: var(--text); }
 .looks:not(.compact) .look small { display: none; }
 .looks:not(.compact) .look.add svg.i { width: 48px; height: 48px; margin: 0; padding: 14px; border-radius: 50%; border: 1.5px dashed var(--line-strong); }
 .looks:not(.compact) .look.add:hover svg.i { border-color: var(--accent); }
+/* Editing favorites: each circle shows a pencil, in a darker shade of its own color */
+.looks.editing .look-dot {
+  display: grid; place-items: center;
+  color: rgba(0, 0, 0, .55); color: oklch(from var(--c) calc(l - .42) calc(c * .8) h);
+}
+.looks.editing .look-dot svg.i { width: 18px; height: 18px; }
+.looks.editing .look.add:last-child svg.i { background: var(--text); color: var(--bg); border-color: transparent; }
+.hero .looks + .hint { margin-top: -8px; }
+.looks.editing { flex-wrap: wrap; row-gap: 14px; } /* every circle in view, New and Done too */
 .look:active { transform: scale(.97); }
 .look-dot {
   flex: none; width: 34px; height: 34px; border-radius: 50%; overflow: hidden;
